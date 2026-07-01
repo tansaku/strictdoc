@@ -106,6 +106,32 @@ def test_inhibit_next_change_suppresses_rebuild_for_ui_write(tmp_path):
     assert called == []
 
 
+def test_ui_write_under_symlinked_watch_root_does_not_reload(tmp_path):
+    called = []
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    link_dir = tmp_path / "link"
+    link_dir.symlink_to(real_dir, target_is_directory=True)
+    document_via_link = link_dir / "doc.sdoc"
+    document_via_link.write_text("[DOCUMENT]\nTITLE: Doc\n", encoding="utf8")
+
+    watcher = DocumentWatcher(
+        watch_paths=[str(link_dir)],
+        output_dir_abs_path=None,
+        on_documents_changed=lambda: called.append(True),
+        debounce_seconds=0.05,
+    )
+    watcher._seed_content_hashes()
+    # The server inhibits using the path derived from the (symlinked) input
+    # path, while watchdog reports the resolved real path.
+    watcher.inhibit_next_change(str(document_via_link))
+    document_via_link.write_text("[DOCUMENT]\nTITLE: Edited\n", encoding="utf8")
+    watcher._pending_paths.add(os.path.realpath(str(document_via_link)))
+    watcher._process_pending_paths()
+
+    assert called == []
+
+
 def test_inhibit_is_consumed_once_so_subsequent_external_change_rebuilds(
     tmp_path,
 ):

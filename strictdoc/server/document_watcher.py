@@ -67,9 +67,13 @@ class DocumentWatcher:
         on_documents_changed: Callable[[], None],
         debounce_seconds: float = 0.3,
     ) -> None:
-        self._watch_paths = [os.path.abspath(path) for path in watch_paths]
+        # Paths are resolved with realpath (not just abspath) so they match the
+        # paths reported by watchdog, which resolves symlinks (e.g. on macOS
+        # /tmp -> /private/tmp). Without this, inhibition and content-hash
+        # lookups miss for projects located under a symlinked path.
+        self._watch_paths = [os.path.realpath(path) for path in watch_paths]
         self._output_dir_abs_path = (
-            os.path.abspath(output_dir_abs_path)
+            os.path.realpath(output_dir_abs_path)
             if output_dir_abs_path is not None
             else None
         )
@@ -83,7 +87,7 @@ class DocumentWatcher:
         self._content_hashes: Dict[str, Optional[str]] = {}
 
     def is_watched_document(self, path: str) -> bool:
-        absolute_path = os.path.abspath(path)
+        absolute_path = os.path.realpath(path)
         if self._output_dir_abs_path is not None and absolute_path.startswith(
             self._output_dir_abs_path
         ):
@@ -116,7 +120,7 @@ class DocumentWatcher:
                 for file_name in file_names:
                     document_path = os.path.join(current_dir, file_name)
                     if self.is_watched_document(document_path):
-                        absolute_path = os.path.abspath(document_path)
+                        absolute_path = os.path.realpath(document_path)
                         self._content_hashes[absolute_path] = _hash_file(
                             absolute_path
                         )
@@ -124,12 +128,12 @@ class DocumentWatcher:
     def _is_output_dir(self, path: str) -> bool:
         return (
             self._output_dir_abs_path is not None
-            and os.path.abspath(path) == self._output_dir_abs_path
+            and os.path.realpath(path) == self._output_dir_abs_path
         )
 
     def _on_document_touched(self, path: str) -> None:
         with self._lock:
-            self._pending_paths.add(os.path.abspath(path))
+            self._pending_paths.add(os.path.realpath(path))
             if self._debounce_timer is not None:
                 self._debounce_timer.cancel()
             self._debounce_timer = threading.Timer(
@@ -180,7 +184,7 @@ class DocumentWatcher:
         the hash update that exists with a post-write approach.
         """
         with self._lock:
-            self._inhibited_paths.add(os.path.abspath(path))
+            self._inhibited_paths.add(os.path.realpath(path))
 
     def stop(self) -> None:
         with self._lock:
